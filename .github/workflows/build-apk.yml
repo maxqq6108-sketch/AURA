@@ -1,4 +1,3 @@
-
 name: Build AURA APK
 
 on:
@@ -16,10 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -30,23 +25,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      # Android SDK is already preinstalled on ubuntu-latest runners.
+      - name: Prepare Android SDK
         run: |
-          sdkmanager --version
-          yes | sdkmanager --licenses
-          sdkmanager --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || true
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKM" ]; then
+            yes | "$SDKM" --licenses > /dev/null || true
+            "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" || true
+          else
+            echo "sdkmanager not found, relying on Gradle to fetch SDK parts"
+            mkdir -p "$ANDROID_HOME/licenses"
+            echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$ANDROID_HOME/licenses/android-sdk-license"
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Check project archive
+      - name: Extract project archive
         run: |
           test -f AURA-project-with-folder-fixed.zip
           unzip -t AURA-project-with-folder-fixed.zip
@@ -54,6 +53,7 @@ jobs:
           unzip -q AURA-project-with-folder-fixed.zip -d source
           test -f source/AURA/settings.gradle.kts
           test -f source/AURA/app/build.gradle.kts
+          echo "sdk.dir=$ANDROID_HOME" > source/AURA/local.properties
           echo "AURA project extracted successfully"
 
       - name: Build debug APK
@@ -62,7 +62,6 @@ jobs:
           gradle --version
           gradle --no-daemon \
             --stacktrace \
-            --warning-mode all \
             -p source/AURA \
             :app:assembleDebug
 
@@ -78,3 +77,4 @@ jobs:
           path: source/AURA/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
