@@ -50,6 +50,8 @@ jobs:
           sed -i 's/\bPASS_MAX\b/SOL_PASS_MAX/g' share/solid_draw.c share/solid_draw.h
           # OpenGL ES branch lacks one alias
           sed -i 's/^#define glPointParameterfv_ .*/&\n#define glPointParameterf_ glPointParameterf/' share/glext.h
+          # old C code shares globals declared in headers
+          sed -i 's/-ffast-math)/-ffast-math -fcommon)/' android/app/src/main/cpp/CMakeLists.txt
           python3 - <<'PY'
           import re
           block = open('Makefile').read().split('BALL_OBJS :=')[1].split('PUTT_OBJS :=')[0]
