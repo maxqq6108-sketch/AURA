@@ -1,9 +1,9 @@
-name: Build AURA APK
+name: Build Neverball APK
 
 on:
   push:
     paths:
-      - "AURA-project-with-folder-fixed.zip"
+      - "neverball.part*"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
@@ -25,20 +25,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Android SDK is already preinstalled on ubuntu-latest runners.
-      - name: Prepare Android SDK
+      - name: Prepare Android SDK and NDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME" || true
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDKM" ]; then
-            yes | "$SDKM" --licenses > /dev/null || true
-            "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" || true
-          else
-            echo "sdkmanager not found, relying on Gradle to fetch SDK parts"
-            mkdir -p "$ANDROID_HOME/licenses"
-            echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$ANDROID_HOME/licenses/android-sdk-license"
-          fi
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -47,34 +38,26 @@ jobs:
 
       - name: Extract project archive
         run: |
-          test -f AURA-project-with-folder-fixed.zip
-          unzip -t AURA-project-with-folder-fixed.zip
-          mkdir -p source
-          unzip -q AURA-project-with-folder-fixed.zip -d source
-          test -f source/AURA/settings.gradle.kts
-          test -f source/AURA/app/build.gradle.kts
-          echo "sdk.dir=$ANDROID_HOME" > source/AURA/local.properties
-          echo "AURA project extracted successfully"
+          cat neverball.part00 neverball.part01 > Neverball_Android_port_v1.zip
+          unzip -q Neverball_Android_port_v1.zip -d source
+          test -f source/neverball-1.6.0/android/settings.gradle
+          echo "sdk.dir=$ANDROID_HOME" > source/neverball-1.6.0/android/local.properties
+
+      - name: Download libraries
+        run: sh source/neverball-1.6.0/android/fetch.sh
 
       - name: Build debug APK
         run: |
-          java -version
-          gradle --version
-          gradle --no-daemon \
-            --stacktrace \
-            -p source/AURA \
+          gradle --no-daemon --stacktrace \
+            -p source/neverball-1.6.0/android \
             :app:assembleDebug
-
-      - name: Verify APK
-        run: |
-          test -f source/AURA/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh source/AURA/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AURA-debug-APK
-          path: source/AURA/app/build/outputs/apk/debug/app-debug.apk
+          name: Neverball-debug-APK
+          path: source/neverball-1.6.0/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
 
