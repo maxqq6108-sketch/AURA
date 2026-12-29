@@ -82,7 +82,7 @@ jobs:
         working-directory: source/neverball-1.6.0
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libpng-dev libjpeg-dev libvorbis-dev
+          sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libpng-dev libjpeg-dev libvorbis-dev libphysfs-dev
           make sols ENABLE_NLS=0 -j"$(nproc)"
           maps=$(find data -name '*.map' | wc -l)
           sols=$(find data -name '*.sol' | wc -l)
