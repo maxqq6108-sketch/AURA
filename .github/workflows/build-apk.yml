@@ -48,6 +48,8 @@ jobs:
         run: |
           # PASS_MAX is also a macro in Android's <limits.h>
           sed -i 's/\bPASS_MAX\b/SOL_PASS_MAX/g' share/solid_draw.c share/solid_draw.h
+          # OpenGL ES branch lacks one alias
+          sed -i 's/^#define glPointParameterfv_ .*/&\n#define glPointParameterf_ glPointParameterf/' share/glext.h
           python3 - <<'PY'
           import re
           block = open('Makefile').read().split('BALL_OBJS :=')[1].split('PUTT_OBJS :=')[0]
