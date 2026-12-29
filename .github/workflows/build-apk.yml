@@ -51,7 +51,7 @@ jobs:
           # OpenGL ES branch lacks one alias
           sed -i 's/^#define glPointParameterfv_ .*/&\n#define glPointParameterf_ glPointParameterf/' share/glext.h
           # old C code shares globals declared in headers
-          sed -i 's/-ffast-math)/-ffast-math -fcommon)/' android/app/src/main/cpp/CMakeLists.txt
+          sed -i 's/-ffast-math)/-ffast-math -fcommon -Wno-format-security)/' android/app/src/main/cpp/CMakeLists.txt
           python3 - <<'PY'
           import re
           block = open('Makefile').read().split('BALL_OBJS :=')[1].split('PUTT_OBJS :=')[0]
