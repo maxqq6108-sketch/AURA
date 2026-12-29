@@ -64,6 +64,11 @@ jobs:
           b = text.index('list(REMOVE_DUPLICATES SRC)')
           open(path, 'w').write(text[:a] + src + text[b:])
           print(len(names), 'source files')
+          # .map files are level sources; the game only reads compiled .sol
+          p = 'android/app/build.gradle'
+          text = open(p).read()
+          assert "from '../../data';" in text
+          open(p, 'w').write(text.replace("from '../../data';", "from '../../data'; exclude '**/*.map';"))
           # unpack the new game data even over an older install
           p = 'android/app/src/main/java/org/neverball/port/MainActivity.java'
           text = open(p).read()
@@ -76,6 +81,167 @@ jobs:
           patch('ball/main.c', '    if (SDL_Init(', '    SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0");\n    if (SDL_Init(')
           # use the real screen size so taps hit the right button
           patch('share/video.c', '        if (highdpi)\n', '#ifdef __ANDROID__\n        SDL_GL_GetDrawableSize(window, &video.window_w, &video.window_h);\n#endif\n\n        if (highdpi)\n')
+          PY
+
+      - name: Add translations
+        working-directory: source/neverball-1.6.0
+        run: |
+          python3 - <<'PY'
+          import re
+          def patch(f, old, new):
+              s = open(f).read()
+              assert old in s, (f, old)
+              open(f, 'w').write(s.replace(old, new, 1))
+          code = r'''
+          #ifdef __ANDROID__
+          #include <SDL.h>
+          /* Minimal .po loader: replaces gettext on Android. */
+          struct po_item { char *id, *str[4]; };
+          static struct po_item *po;
+          static int po_len, po_cap;
+          static char po_lang[32];
+
+          static void po_add(char **dst, const char *q)
+          {
+              char tmp[4096];
+              size_t n = 0, old = *dst ? strlen(*dst) : 0;
+
+              if (!(q = strchr(q, '"'))) return;
+              for (q++; *q && *q != '"' && n < sizeof (tmp) - 1; q++)
+              {
+                  if (*q == '\\' && q[1])
+                  {
+                      q++;
+                      tmp[n++] = *q == 'n' ? '\n' : *q == 't' ? '\t' : *q;
+                  }
+                  else tmp[n++] = *q;
+              }
+              *dst = realloc(*dst, old + n + 1);
+              memcpy(*dst + old, tmp, n);
+              (*dst)[old + n] = 0;
+          }
+
+          static void po_load(const char *code)
+          {
+              char path[64], buf[4096], **cur = NULL;
+              struct po_item e;
+              int fuzzy = 0, more = 1;
+              fs_file fp;
+
+              /* Old tables are kept: the GUI may still point into them. */
+              po = NULL;
+              po_len = po_cap = 0;
+              snprintf(po_lang, sizeof (po_lang), "%s", code);
+              snprintf(path, sizeof (path), "po/%s.po", code);
+              if (!(fp = fs_open(path, "r"))) return;
+
+              memset(&e, 0, sizeof (e));
+              while (more)
+              {
+                  more = fs_gets(buf, sizeof (buf), fp) != NULL;
+                  if (!more) buf[0] = 0;
+
+                  if (buf[0] == '"') { if (cur) po_add(cur, buf); continue; }
+
+                  if (!strncmp(buf, "msgid_plural", 12)) { cur = NULL; continue; }
+                  if (!strncmp(buf, "msgstr", 6))
+                  {
+                      int i = buf[6] == '[' ? buf[7] - '0' : 0;
+                      cur = i >= 0 && i < 4 ? &e.str[i] : NULL;
+                      if (cur) po_add(cur, buf);
+                      continue;
+                  }
+                  /* Anything else ends the previous entry. */
+                  if (e.str[0])
+                  {
+                      if (!fuzzy && e.id && *e.id && *e.str[0])
+                      {
+                          if (po_len == po_cap)
+                              po = realloc(po, (po_cap = po_cap * 2 + 64) * sizeof (e));
+                          po[po_len++] = e;
+                      }
+                      memset(&e, 0, sizeof (e));
+                      fuzzy = 0;
+                      cur = NULL;
+                  }
+                  if (buf[0] == '#' && buf[1] == ',' && strstr(buf, "fuzzy")) fuzzy = 1;
+                  if (!strncmp(buf, "msgid ", 6)) { cur = &e.id; po_add(cur, buf); }
+              }
+              fs_close(fp);
+          }
+
+          static struct po_item *po_find(const char *id)
+          {
+              int i;
+              for (i = 0; i < po_len; i++)
+                  if (!strcmp(po[i].id, id)) return &po[i];
+              return NULL;
+          }
+
+          const char *po_gettext(const char *id)
+          {
+              struct po_item *e = po_find(id);
+              return e ? e->str[0] : id;
+          }
+
+          const char *po_ngettext(const char *one, const char *many, int n)
+          {
+              struct po_item *e = po_find(one);
+              int f = n != 1;
+
+              if (!strcmp(po_lang, "ru"))
+                  f = n % 10 == 1 && n % 100 != 11 ? 0 :
+                      n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2;
+              else if (!strcmp(po_lang, "pl"))
+                  f = n == 1 ? 0 :
+                      n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2;
+              else if (!strcmp(po_lang, "fr") || !strcmp(po_lang, "pt_BR"))
+                  f = n > 1;
+              else if (!strncmp(po_lang, "zh", 2) || !strcmp(po_lang, "ko"))
+                  f = 0;
+
+              return e && e->str[f] ? e->str[f] : n == 1 ? one : many;
+          }
+          #endif
+          '''
+          patch('share/lang.c', '#define GT_CODESET "UTF-8"\n', '#define GT_CODESET "UTF-8"\n' + code)
+          patch('share/lang.c', '#else\n    return;\n#endif', '''#elif defined(__ANDROID__)
+              char code[32] = "";
+              if (pref && *pref)
+                  SAFECPY(code, pref);
+              else
+              {
+                  SDL_Locale *l = SDL_GetPreferredLocales();
+                  if (l && l[0].language)
+                      SAFECPY(code, l[0].language);
+                  SDL_free(l);
+              }
+              po_load(code);
+          #endif''')
+          patch('share/lang.c', 'gettext(msgid);\n#else', 'gettext(msgid);\n#elif defined(__ANDROID__)\n    const char *msgval = po_gettext(msgid);\n#else')
+          patch('share/lang.h', '#else\n\n#define _(s) (s)', '''#elif defined(__ANDROID__)
+
+          const char *po_gettext(const char *);
+          const char *po_ngettext(const char *, const char *, int);
+          #define _(s) po_gettext(s)
+          #define gt_plural(a, b, n) po_ngettext(a, b, n)
+
+          #else
+
+          #define _(s) (s)''')
+          for label in ('Stick Size', 'Stick Sensitivity'):
+              patch('ball/st_conf.c', '"%s"' % label, '_("%s")' % label)
+          open('po/ru.po', 'a', encoding='utf-8').write('\nmsgid "Stick Size"\nmsgstr "Размер стика"\n\nmsgid "Stick Sensitivity"\nmsgstr "Чувствительность стика"\n')
+          patch('android/app/build.gradle', 'into "$buildDir/gameassets/data" }', 'into "$buildDir/gameassets/data"; from(\'../../po\') { include \'*.po\'; into \'po\' } }')
+          # fill in strings the Russian translation left empty
+          ru = {'Graphics': 'Графика', 'Configure': 'Настроить', 'Language': 'Язык', 'Default': 'По умолчанию', 'Ball Model': 'Модель шара', 'Mouse Sensitivity': 'Чувствительность мыши', 'Overwrite': 'Перезаписать', 'Unlocked': 'Открыто', 'Locked': 'Закрыто', 'Select': 'Выбрать', 'Display': 'Экран', 'V-Sync': 'Верт. синхронизация', 'Antialiasing': 'Сглаживание', 'Chase Camera': 'Следящая камера', 'Lazy Camera': 'Плавная камера', 'Manual Camera': 'Ручная камера', 'Exit / Pause': 'Выход / Пауза', 'Camera %d': 'Камера %d'}
+          s = open('po/ru.po', encoding='utf-8').read()
+          for k, v in ru.items():
+              s += '\nmsgid "%s"\nmsgstr "%s"\n' % (k, v)
+          open('po/ru.po', 'w', encoding='utf-8').write(s)
+          p = 'android/app/src/main/java/org/neverball/port/MainActivity.java'
+          s = open(p).read()
+          open(p, 'w').write(re.sub(r'data\.v\d', 'data.v3', s))
           PY
 
       - name: Compile game levels
