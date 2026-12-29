@@ -43,6 +43,23 @@ jobs:
           test -f source/neverball-1.6.0/android/settings.gradle
           echo "sdk.dir=$ANDROID_HOME" > source/neverball-1.6.0/android/local.properties
 
+      - name: Fix source file list
+        working-directory: source/neverball-1.6.0
+        run: |
+          python3 - <<'PY'
+          import re
+          block = open('Makefile').read().split('BALL_OBJS :=')[1].split('PUTT_OBJS :=')[0]
+          names = re.findall(r'(?:share|ball)/\w+(?=\.o)', block)
+          names += ['share/solid_sim_sol', 'share/fs_stdio', 'share/tilt_null', 'share/hmd_null', 'ball/touch']
+          src = 'set(SRC\n' + ''.join('  ${ROOT}/%s.c\n' % n for n in names) + ')\n'
+          path = 'android/app/src/main/cpp/CMakeLists.txt'
+          text = open(path).read()
+          a = text.index('file(STRINGS')
+          b = text.index('list(REMOVE_DUPLICATES SRC)')
+          open(path, 'w').write(text[:a] + src + text[b:])
+          print(len(names), 'source files')
+          PY
+
       - name: Download libraries
         run: sh source/neverball-1.6.0/android/fetch.sh
 
@@ -59,5 +76,3 @@ jobs:
           path: source/neverball-1.6.0/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
-
