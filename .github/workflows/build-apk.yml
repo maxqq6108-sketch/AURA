@@ -64,6 +64,10 @@ jobs:
           b = text.index('list(REMOVE_DUPLICATES SRC)')
           open(path, 'w').write(text[:a] + src + text[b:])
           print(len(names), 'source files')
+          # unpack the new game data even over an older install
+          p = 'android/app/src/main/java/org/neverball/port/MainActivity.java'
+          text = open(p).read()
+          open(p, 'w').write(text.replace('data.v1', 'data.v2'))
           def patch(f, old, new):
               s = open(f).read()
               assert old in s, (f, old)
@@ -73,6 +77,17 @@ jobs:
           # use the real screen size so taps hit the right button
           patch('share/video.c', '        if (highdpi)\n', '#ifdef __ANDROID__\n        SDL_GL_GetDrawableSize(window, &video.window_w, &video.window_h);\n#endif\n\n        if (highdpi)\n')
           PY
+
+      - name: Compile game levels
+        working-directory: source/neverball-1.6.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libpng-dev libjpeg-dev libvorbis-dev
+          make sols ENABLE_NLS=0 -j"$(nproc)"
+          maps=$(find data -name '*.map' | wc -l)
+          sols=$(find data -name '*.sol' | wc -l)
+          echo "maps=$maps sols=$sols"
+          test "$sols" -eq "$maps"
 
       - name: Download libraries
         run: sh source/neverball-1.6.0/android/fetch.sh
