@@ -64,6 +64,14 @@ jobs:
           b = text.index('list(REMOVE_DUPLICATES SRC)')
           open(path, 'w').write(text[:a] + src + text[b:])
           print(len(names), 'source files')
+          def patch(f, old, new):
+              s = open(f).read()
+              assert old in s, (f, old)
+              open(f, 'w').write(s.replace(old, new, 1))
+          # the accelerometer must not act as a joystick (menu focus jumps)
+          patch('ball/main.c', '    if (SDL_Init(', '    SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0");\n    if (SDL_Init(')
+          # use the real screen size so taps hit the right button
+          patch('share/video.c', '        if (highdpi)\n', '#ifdef __ANDROID__\n        SDL_GL_GetDrawableSize(window, &video.window_w, &video.window_h);\n#endif\n\n        if (highdpi)\n')
           PY
 
       - name: Download libraries
